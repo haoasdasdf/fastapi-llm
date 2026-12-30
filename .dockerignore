@@ -1,0 +1,9 @@
+# Only send runtime files to Docker; exclude .env, .git, .venv and test data.
+**
+!Dockerfile
+!.dockerignore
+!requirements.txt
+!main.py
+!config.py
+!ollama_client.py
+!session_store.py
