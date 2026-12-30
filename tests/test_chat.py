@@ -105,9 +105,16 @@ async def test_expired_session(api):
     session_id = str(uuid4())
     expect('Initial chat status', (await send(client, session_id, 'Hello')).status_code, 200)
     # Expire only the history key, exactly as Redis does when its TTL ends.
-    await store.redis.expire(store.key(session_id, 'history'), 1)
-    await asyncio.sleep(1.1)
-    expect('History key removed', await store.redis.exists(store.key(session_id, 'history')), 0)
+    history_key = store.key(session_id, 'history')
+    expect('Expiry scheduled', await store.redis.expire(history_key, 1), True)
+    # Wait for actual Redis expiry within a bounded deadline, rather than
+    # assuming exact wall-clock timing on a busy CI runner or VM.
+    deadline = asyncio.get_running_loop().time() + 6
+    while await store.redis.exists(history_key):
+        if asyncio.get_running_loop().time() >= deadline:
+            break
+        await asyncio.sleep(0.1)
+    expect('History key removed', await store.redis.exists(history_key), 0)
     expect('No persistent marker required', await store.redis.exists(store.key(session_id, 'seen')), 0)
     response = await send(client, session_id, 'Next', new_chat=False)
     expect('Expired session HTTP status', response.status_code, 410)

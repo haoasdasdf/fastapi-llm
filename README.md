@@ -106,6 +106,28 @@ use a private `.env` with the local Ollama and Redis URLs, and run
 `http://127.0.0.1:8001/chat` and stop the test container when finished.
 Never commit `.env`.
 
+## CI and manual deployment
+
+GitHub Actions runs on pushes to `main`. It starts a temporary Redis service,
+installs Python dependencies, prints pytest's expected and actual results,
+and builds the FastAPI Docker image. Ollama is mocked in the tests, so the
+Mac does not need to be online. Only a successful run can fast-forward the
+`prod` branch to the tested commit, and outdated runs skip promotion. The
+workflow never force-pushes or deploys to the gateway. Keep `prod` dedicated
+to tested releases; a divergent branch or restrictive branch protection
+must be resolved before promotion can succeed.
+
+After CI succeeds, manually update a dedicated Debian checkout on `prod`:
+
+```sh
+git pull --ff-only origin prod
+docker compose up -d --build
+docker compose ps
+```
+
+Keep `.env` on the gateway, outside Git. Check the actual FastAPI-to-Ollama
+connection and Redis session behavior before considering deployment complete.
+
 ## System prompt
 
 Set `OLLAMA_SYSTEM_PROMPT` in `.env` to control the chatbot's behavior and answer
