@@ -133,5 +133,68 @@ connection and Redis session behavior before considering deployment complete.
 Set `OLLAMA_SYSTEM_PROMPT` in `.env` to control the chatbot's behavior and answer
 length. The system message is prepended to every Ollama request (including new
 sessions and follow-ups), since Ollama is stateless. It is not stored in Redis
-conversation history. An empty setting disables the system prompt. Restart
+conversation history. An empty setting disables the ordinary system prompt; RAG still adds its
+reference-data instructions when enabled. Restart
 FastAPI after editing `.env`.
+
+## Optional RAG (PostgreSQL + pgvector)
+
+The existing Django request/response and Redis TTL stay unchanged. Missing or
+blank `RAG_DATABASE_URL` disables RAG (no PostgreSQL connection or embedding
+request). A configured but unavailable knowledge store returns 503 rather than
+silently skipping retrieval. Set `EMBEDDING_MODEL=qwen3-embedding:0.6b` (1024
+dimensions). Use the same model and version for ingestion and query; re-index
+when changing models. `RAG_TOP_K=3`, `RAG_MIN_SCORE=0.45` (tune against your
+test questions), `RAG_MAX_CONTEXT_CHARS=1000` and `RAG_TIMEOUT=8` control
+retrieval. The total latency includes retrieval plus generation; verify within
+Django/Heroku timeouts before enabling hosted RAG.
+
+**Only import material approved for public chatbot users.** There is no
+document-level user authorization yet; do not import internal email or customer
+records. No upload or management HTTP endpoint is exposed. Retrieved document
+text is treated as untrusted reference data, not stored in Redis dialogue.
+Model/firmware metadata is retained and exact filter support is available in
+`RagRepository.search`; automatically determining the right product/firmware
+from conversations is a future step. Similarity alone is not proof of relevance.
+Citations are prompted, not independently guaranteed by the model.
+
+### Enable only when ready (gateway)
+
+1. On the Mac, run `ollama pull qwen3-embedding:0.6b` (no change to Gemma).
+2. In the gateway private .env, set a strong `RAG_POSTGRES_PASSWORD` and
+   `RAG_DATABASE_URL=postgresql://rag:<URL-encoded-password>@postgres:5432/rag`.
+   Keep both secret. For an external PostgreSQL server instead, set its URL and
+   skip the local database container. Use a restricted runtime role in production.
+3. Initialize the optional service and schema:
+
+```sh
+docker compose --profile rag up -d --wait postgres
+docker compose --profile rag build fastapi
+docker compose --profile rag run --rm --no-deps fastapi python -m scripts.ingest init
+```
+
+4. Import a **public** text/Markdown/text PDF from a host directory mounted
+   read-only for the one-off process (read access for container user required):
+
+```sh
+docker compose --profile rag run --rm --no-deps -v "$PWD/import:/import:ro" fastapi \
+  python -m scripts.ingest add /import/manual.pdf --public --source manual-v2.pdf \
+  --product LAB-AP1 --firmware 2.x
+docker compose --profile rag up -d --build fastapi
+```
+
+PostgreSQL is private within the backend network, with persistent `rag-data`
+volume. If you want to disable retrieval later, clear the URL and recreate
+FastAPI; do not delete the database volume. The import CLI also works locally
+using the local PostgreSQL URL and `.venv/bin/python -m scripts.ingest`. Scanned
+PDFs require OCR first. For updated documents use the same stable source ID and
+explicit `--replace`; replacement is atomic. The CLI refuses duplicate source IDs
+by default. Never commit private documents or database credentials.
+
+### Verification
+
+Synthetic documents in `tests/fixtures/rag` are fictional, not real device
+specifications. Tests use Redis and a disposable pgvector database with mocked
+Ollama embeddings and answers. Set `TEST_RAG_DATABASE_URL` to the disposable test
+database (not production), then run pytest. CI provides both databases
+automatically.

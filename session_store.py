@@ -25,7 +25,7 @@ class SessionStore:
     def lock(self, session_id: str):
         return self.redis.lock(
             self.key(session_id, 'lock'),
-            timeout=max(60, self.settings.ollama_timeout + 15),
+            timeout=max(60, self.settings.ollama_timeout + (self.settings.rag_timeout if self.settings.rag_database_url else 0) + 15),
             blocking=False,
         )
 

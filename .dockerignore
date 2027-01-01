@@ -7,3 +7,8 @@
 !config.py
 !ollama_client.py
 !session_store.py
+
+!rag_service.py
+!scripts/
+!scripts/ingest.py
+!scripts/__init__.py

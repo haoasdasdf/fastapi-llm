@@ -11,6 +11,7 @@ from redis.exceptions import LockError, RedisError
 
 from config import Settings
 from ollama_client import OllamaClient
+from rag_service import RagRepository, RagService, RagUnavailable
 from session_store import ExpiredSession, SessionConflict, SessionStore
 
 
@@ -51,6 +52,10 @@ def create_app(config: Settings | None = None, ollama_transport=None) -> FastAPI
             app.state.store = SessionStore(redis, settings)
             app.state.ollama = OllamaClient(http, settings)
             app.state.inference = asyncio.Semaphore(1)
+            app.state.rag = (
+                RagService(RagRepository(settings.rag_database_url.get_secret_value()), app.state.ollama, settings)
+                if settings.rag_database_url else None
+            )
             try:
                 yield
             finally:
@@ -70,7 +75,9 @@ def create_app(config: Settings | None = None, ollama_transport=None) -> FastAPI
             await request.app.state.store.redis.ping()
             response = await request.app.state.ollama.client.get('/api/version', timeout=2)
             response.raise_for_status()
-        except (RedisError, httpx.HTTPError):
+            if request.app.state.rag is not None:
+                await request.app.state.rag.check()
+        except (RedisError, httpx.HTTPError, RagUnavailable):
             raise HTTPException(status_code=503, detail='Backend unavailable') from None
         return {'status': 'ok'}
 
@@ -91,7 +98,14 @@ def create_app(config: Settings | None = None, ollama_transport=None) -> FastAPI
                 except TimeoutError:
                     raise HTTPException(status_code=503, detail='LLM busy; please retry') from None
                 try:
-                    answer = await request.app.state.ollama.chat(messages)
+                    rag = request.app.state.rag
+                    if rag is not None:
+                        hits = await rag.retrieve(messages)
+                        answer = await request.app.state.ollama.chat(messages, rag_context=rag.context(hits))
+                    else:
+                        answer = await request.app.state.ollama.chat(messages)
+                except RagUnavailable:
+                    raise HTTPException(status_code=503, detail='Knowledge store unavailable') from None
                 except (TimeoutError, httpx.TimeoutException):
                     raise HTTPException(status_code=504, detail='LLM timeout') from None
                 except (httpx.HTTPError, ValueError, KeyError, TypeError):

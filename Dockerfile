@@ -8,7 +8,8 @@ WORKDIR /app
 COPY requirements.txt ./
 RUN python -m pip install --no-cache-dir -r requirements.txt \
     && useradd --create-home --uid 10001 appuser
-COPY main.py config.py ollama_client.py session_store.py ./
+COPY main.py config.py ollama_client.py session_store.py rag_service.py ./
+COPY scripts/ ./scripts/
 
 USER appuser
 EXPOSE 8001

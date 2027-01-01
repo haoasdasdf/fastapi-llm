@@ -23,6 +23,7 @@ def expect(label, actual, expected):
 async def api():
     settings = Settings(
         _env_file=None,
+        rag_database_url=None,
         chat_backend_api_token=TEST_TOKEN,
         redis_url='redis://127.0.0.1:6379/0',
         redis_key_prefix=f'chatbot-test-{uuid4()}',
