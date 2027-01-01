@@ -31,9 +31,11 @@ services:
       - backend
     healthcheck:
       test: ["CMD", "redis-cli", "ping"]
-      interval: 5s
+      interval: 15m
       timeout: 3s
       retries: 5
+      start_period: 30s
+      start_interval: 2s
 
   postgres:
     image: pgvector/pgvector:pg17
@@ -49,9 +51,11 @@ services:
       - backend
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U rag -d rag"]
-      interval: 5s
-      timeout: 3s
+      interval: 15m
+      timeout: 5s
       retries: 5
+      start_period: 60s
+      start_interval: 2s
 
 networks:
   backend:
